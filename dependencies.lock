@@ -1,10 +1,67 @@
 dependencies:
+  espp/filters:
+    component_hash: 368956fc21fe04b322399411c44a0361b5a39256598c21bc1c3b147090c615e1
+    dependencies:
+    - name: espp/format
+      registry_url: https://components.espressif.com
+      require: private
+      version: '>=1.0'
+    - name: espp/math
+      registry_url: https://components.espressif.com
+      require: private
+      version: '>=1.0'
+    - name: espressif/esp-dsp
+      registry_url: https://components.espressif.com
+      require: private
+      version: '>=1.6.4'
+    - name: idf
+      require: private
+      version: '>=5.0'
+    source:
+      registry_url: https://components.espressif.com/
+      type: service
+    version: 1.5.0
+  espp/format:
+    component_hash: 87a721a32d61ec804c65eb5af57015d84c0358f5b800ddcf51a17131a4699416
+    dependencies:
+    - name: idf
+      require: private
+      version: '>=5.0'
+    source:
+      registry_url: https://components.espressif.com
+      type: service
+    version: 1.5.0
+  espp/math:
+    component_hash: f0efe4a42cae5d715b430496276df88b591e9ca812bc3dd6806b9cec1417e99e
+    dependencies:
+    - name: espp/format
+      registry_url: https://components.espressif.com
+      require: private
+      version: '>=1.0'
+    - name: idf
+      require: private
+      version: '>=5.0'
+    source:
+      registry_url: https://components.espressif.com
+      type: service
+    version: 1.5.0
+  espressif/esp-dsp:
+    component_hash: ed9ac175b14e0414399a2b33c525579414b5bad19a2a67b12ea212def96f9a98
+    dependencies:
+    - name: idf
+      require: private
+      version: '>=4.2'
+    source:
+      registry_url: https://components.espressif.com
+      type: service
+    version: 1.8.2
   idf:
     source:
       type: idf
     version: 6.1.1
 direct_dependencies:
+- espp/filters
 - idf
-manifest_hash: cd8a6222c37c7680a3a8cbe56c38f8b4cad796e587f547b0db84435c032b00a4
+manifest_hash: 30e31324f4923bde15daeace9371ee5aba47996b10413beeebe74245cc0f75c2
 target: esp32s3
 version: 3.0.0
