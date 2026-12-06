@@ -3,9 +3,10 @@
 #include <esp_littlefs.h>
 #include "esp_timer.h"
 #include "driver/uart.h"
+#include "driver/i2c_master.h"
+#include "driver/gptimer.h"
 #include "esp_log.h"
 #include "esp_err.h"
-#include "driver/i2c_master.h"
 #include "madgwick_filter.hpp"
 
 static const char *TAG = "example";
@@ -73,7 +74,7 @@ struct Config
 
     static constexpr uint16_t PixPer10Degrees = 24;
     inline static constexpr float PitchMax = 60.f;
-    static constexpr float SpriteBackScale = 1.5f;
+    static constexpr float SpriteBackScale = 1.3f;
     
     static constexpr uint8_t PinSCLK = 12;
     static constexpr uint8_t PinMOSI = 11;
@@ -308,6 +309,14 @@ void InitUART()
     ESP_ERROR_CHECK(uart_driver_install(UART_PORT, 1024, 1024, 0, nullptr, 0));
 }
 
+volatile bool isTimerTriggered = false;
+
+bool OnTimer(gptimer_handle_t timer, const gptimer_alarm_event_data_t* edata, void *user_ctx)
+{
+    isTimerTriggered = true;
+    return false;
+}
+
 int64_t lastTime = 0;
 
 extern "C" void app_main(void)
@@ -346,9 +355,6 @@ extern "C" void app_main(void)
     lcd.setRotation(0);
     lcd.setColorDepth(16);
     lcd.fillScreen(TFT_BLACK);
-
-    // Initialize filesystem
-    //storage::init();
 
     // Load PNG
     size_t pngSize = 0;
@@ -429,9 +435,6 @@ extern "C" void app_main(void)
         return;
     }
 
-    // Display sprite
-    //background.pushSprite(-34, -34);
-
     /// UART
     InitUART();
 
@@ -461,10 +464,6 @@ extern "C" void app_main(void)
     mpu9250_register_write_byte(dev_handle, 0x1C, 0x18);
     mpu9250_register_write_byte(dev_handle, 0x1D, 0x03);
 
-    // ESP_ERROR_CHECK(i2c_master_bus_rm_device(dev_handle));
-    // ESP_ERROR_CHECK(i2c_del_master_bus(bus_handle));
-    // ESP_LOGI(TAG, "I2C de-initialized successfully");
-
     espp::MadgwickFilter madgwickFilter{ 0.1f };
 
     struct MPUData 
@@ -478,6 +477,29 @@ extern "C" void app_main(void)
         int16_t accelZ = 0;
     } MPUData;
 
+    /// Timer
+    gptimer_handle_t timer = nullptr;
+
+    gptimer_config_t timerConfig = {};
+    timerConfig.clk_src = GPTIMER_CLK_SRC_DEFAULT;
+    timerConfig.direction = GPTIMER_COUNT_UP;
+    timerConfig.resolution_hz = 100000;
+    ESP_ERROR_CHECK(gptimer_new_timer(&timerConfig, &timer));
+
+    gptimer_alarm_config_t timerAlarm = {};
+    timerAlarm.alarm_count = 10000;
+    timerAlarm.reload_count = 0;
+    timerAlarm.flags.auto_reload_on_alarm = true;
+    ESP_ERROR_CHECK(gptimer_set_alarm_action(timer, &timerAlarm));
+
+    gptimer_event_callbacks_t callbacks = {};
+    callbacks.on_alarm = OnTimer;
+    ESP_ERROR_CHECK(gptimer_register_event_callbacks(timer, &callbacks, nullptr));
+
+    ESP_ERROR_CHECK(gptimer_enable(timer));
+
+    ESP_ERROR_CHECK(gptimer_start(timer));
+
 
     while (true)
     {
@@ -485,12 +507,8 @@ extern "C" void app_main(void)
         float dt = (now - lastTime) / 1000000.f;
         lastTime = now;
 
-        static float delayLog = 1.f;
-
         uint8_t gyroData[6];
         ESP_ERROR_CHECK(mpu9250_register_read(dev_handle, GYRO_XOUT_H, gyroData, sizeof(gyroData)));
-        // ESP_LOGI(TAG, "Gyro: %X,%X,%X,%X,%X,%X,\n", gyroData[0], gyroData[1], gyroData[2], 
-        //     gyroData[3], gyroData[4], gyroData[5]);
 
         auto toInt16 = [](uint8_t high, uint8_t low) -> int16_t
         {
@@ -505,8 +523,6 @@ extern "C" void app_main(void)
 
         uint8_t accelData[6];
         ESP_ERROR_CHECK(mpu9250_register_read(dev_handle, ACCEL_XOUT_H, accelData, sizeof(accelData)));
-        // ESP_LOGI(TAG, "Accel: %X,%X,%X,%X,%X,%X,\n", accelData[0], accelData[1], accelData[2], 
-        //     accelData[3], accelData[4], accelData[5]);
 
         MPUData.accelX = toInt16(accelData[0], accelData[1]);
         MPUData.accelY = toInt16(accelData[2], accelData[3]);
@@ -528,30 +544,23 @@ extern "C" void app_main(void)
 
         madgwickFilter.update(dt, accelX_g, accelY_g, accelZ_g, gx, gy, gz);
 
-        // float pitch = 0.f;
-        // float roll = 0.f;
-        // float yaw = 0.f;
-
-        delayLog -= dt;
-        if (delayLog <= 0.f) {
-            delayLog = 0.1f;
+        if (isTimerTriggered) {
+            isTimerTriggered = false;
 
             TelemetryData telemetryData;
             float yaw = 0.f;
 
             madgwickFilter.get_euler(telemetryData.roll, telemetryData.pitch, yaw);
             ESP_LOGI(TAG, "dt: %f Euler: %f, %f, %f", dt, 
-                telemetryData.pitch, telemetryData.roll, yaw//, 
-                //MPUData.gyroX, MPUData.gyroY, MPUData.gyroZ,
-                //MPUData.accelX, MPUData.accelY, MPUData.accelZ
+                telemetryData.pitch, telemetryData.roll, yaw
             );
 
             telemetryData.pitch *= -1.f;
 
             lcd.startWrite();
-            bufferSprite.fillScreen(TFT_DARKGREEN);
             float correctedPitch = telemetryData.pitch / 10.f * Config::PixPer10Degrees;
             correctedPitch = std::max(std::min(correctedPitch, Config::PitchMax), -Config::PitchMax);
+            bufferSprite.fillScreen(telemetryData.pitch < 0.f ? 0x061F : 0xD321);
             background.setPivot(background.getPivotX(), background.height() / 2 + correctedPitch);
             background.pushRotateZoom(&bufferSprite, Config::ScreenWidth / 2, Config::ScreenHeight / 2, telemetryData.roll, Config::SpriteBackScale, Config::SpriteBackScale);
             targetSprite.pushSprite(&bufferSprite, 0, 0, TFT_BLACK);
@@ -560,7 +569,5 @@ extern "C" void app_main(void)
 
             HandleTelemetry(telemetryData);
         }
-
-        //vTaskDelay(pdMS_TO_TICKS(1000));
     }
 }
