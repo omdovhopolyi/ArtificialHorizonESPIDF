@@ -2,6 +2,7 @@
 #include <LovyanGFX.h>
 #include <esp_littlefs.h>
 #include "esp_timer.h"
+#include "driver/uart.h"
 #include "esp_log.h"
 #include "esp_err.h"
 #include "driver/i2c_master.h"
@@ -52,6 +53,11 @@ constexpr uint8_t GYRO_YOUT_H = 0x45;
 constexpr uint8_t GYRO_YOUT_L = 0x46;
 constexpr uint8_t GYRO_ZOUT_H = 0x47;
 constexpr uint8_t GYRO_ZOUT_L = 0x48;
+
+constexpr uart_port_t UART_PORT = UART_NUM_1;
+constexpr unsigned long UART_BAUD_RATE = 115200;
+constexpr uint8_t UART_TX_PIN = GPIO_NUM_17;
+constexpr uint8_t UART_RX_PIN = GPIO_NUM_18;
 
 
 struct Config
@@ -215,9 +221,91 @@ static void i2c_master_init(i2c_master_bus_handle_t *bus_handle, i2c_master_dev_
     ESP_ERROR_CHECK(i2c_master_bus_add_device(*bus_handle, &dev_config, dev_handle));
 }
 
-void InitI2C()
+struct TelemetryData
 {
-    
+    float pitch = 0.f;
+    float roll = 0.f;
+    uint32_t timestamp = 0UL;
+};
+
+static constexpr uint16_t Header = 0xAA55;
+
+enum class Command : uint8_t
+{
+    Point = 0x01,
+    Reset = 0x02
+};
+
+uint8_t uartBuffer[15];
+
+void SerializeInt8(uint8_t value, uint8_t& index)
+{
+    uartBuffer[index++] = value;
+}
+
+void SerializeInt16(uint16_t value, uint8_t& index)
+{
+    uartBuffer[index++] = value >> 8;
+    uartBuffer[index++] = value;
+}
+
+void SerializeInt32(uint32_t value, uint8_t& index)
+{
+    uartBuffer[index++] = value >> 24;
+    uartBuffer[index++] = value >> 16;
+    uartBuffer[index++] = value >> 8;
+    uartBuffer[index++] = value;
+}
+
+void SerializeFloat(float value, uint8_t& index)
+{
+    uint32_t intValue;
+    memcpy(&intValue, &value, sizeof(uint32_t));
+    SerializeInt32(intValue, index);
+}
+
+void SerializeResetCommand()
+{
+    uint8_t byteIndex = 0;
+    SerializeInt16(Header, byteIndex);
+    SerializeInt8(static_cast<uint8_t>(Command::Reset), byteIndex);
+}
+
+void SerializeTelemetryData(const TelemetryData& data)
+{
+    uint8_t byteIndex = 0;
+    SerializeInt16(Header, byteIndex);
+    SerializeInt8(static_cast<uint8_t>(Command::Point), byteIndex);
+    SerializeFloat(data.pitch, byteIndex);
+    SerializeFloat(data.roll, byteIndex);
+    SerializeInt32(data.timestamp, byteIndex);
+}
+
+void HandleReset()
+{
+    SerializeResetCommand();
+    uart_write_bytes(UART_PORT, uartBuffer, sizeof(uartBuffer));
+}
+
+void HandleTelemetry(TelemetryData& data)
+{
+    SerializeTelemetryData(data);
+    uart_write_bytes(UART_PORT, uartBuffer, sizeof(uartBuffer));// TODO buffer size
+}
+
+void InitUART()
+{
+    uart_config_t config = {};
+    config.baud_rate = UART_BAUD_RATE;
+    config.data_bits = UART_DATA_8_BITS;
+    config.parity = UART_PARITY_DISABLE;
+    config.stop_bits = UART_STOP_BITS_1;
+    config.flow_ctrl = UART_HW_FLOWCTRL_DISABLE;
+    config.source_clk = UART_SCLK_DEFAULT;
+
+    ESP_ERROR_CHECK(uart_param_config(UART_PORT, &config));
+    ESP_ERROR_CHECK(uart_set_pin(UART_PORT, UART_TX_PIN, UART_RX_PIN, UART_PIN_NO_CHANGE, UART_PIN_NO_CHANGE));
+    ESP_ERROR_CHECK(uart_driver_install(UART_PORT, 1024, 1024, 0, nullptr, 0));
 }
 
 int64_t lastTime = 0;
@@ -250,6 +338,8 @@ extern "C" void app_main(void)
 
     static LGFX lcd;
     static LGFX_Sprite background(&lcd);
+    static LGFX_Sprite targetSprite(&lcd);
+    static LGFX_Sprite bufferSprite(&lcd);
 
     // Initialize display
     lcd.init();
@@ -263,12 +353,12 @@ extern "C" void app_main(void)
     // Load PNG
     size_t pngSize = 0;
 
-    uint8_t* pngData = loadImage(
+    uint8_t* backgroundPngData = loadImage(
         "/littlefs/ah_back_20.png",
         pngSize
     );
 
-    if (!pngData)
+    if (!backgroundPngData)
     {
         ESP_LOGE("Main", "PNG loading failed");
         return;
@@ -278,27 +368,72 @@ extern "C" void app_main(void)
     background.setColorDepth(16);
     background.setPsram(true);
 
-    if (!background.createSprite(196, 197))
+    if (!background.createSprite(Config::BackgroundSpriteWidth, Config::BackgroundSpriteHeight))
     {
         ESP_LOGE("Main", "Sprite allocation failed");
-        free(pngData);
+        free(backgroundPngData);
         return;
     }
 
     // Draw PNG into sprite
     background.fillSprite(TFT_BLACK);
 
-    if (!background.drawPng(pngData, pngSize, 0, 0))
+    if (!background.drawPng(backgroundPngData, pngSize, 0, 0))
     {
         ESP_LOGE("Main", "PNG decoding failed");
-        free(pngData);
+        free(backgroundPngData);
         return;
     }
 
-    free(pngData);
+    free(backgroundPngData);
+
+    background.setPivot(background.width() / 2, background.height() / 2);
+
+    uint8_t* targetPngData = loadImage(
+        "/littlefs/ah_target.png",
+        pngSize
+    );
+
+    if (!targetPngData)
+    {
+        ESP_LOGE("Main", "PNG loading failed");
+        return;
+    }
+
+    // Create sprite
+    targetSprite.setColorDepth(16);
+    targetSprite.setPsram(true);
+
+    if (!targetSprite.createSprite(Config::ScreenWidth, Config::ScreenWidth))
+    {
+        ESP_LOGE("Main", "Sprite allocation failed");
+        free(targetPngData);
+        return;
+    }
+
+    // Draw PNG into sprite
+    targetSprite.fillSprite(TFT_BLACK);
+
+    if (!targetSprite.drawPng(targetPngData, pngSize, 0, 0))
+    {
+        ESP_LOGE("Main", "PNG decoding failed");
+        free(targetPngData);
+        return;
+    }
+
+    free(targetPngData);
+
+    if (!bufferSprite.createSprite(Config::ScreenWidth, Config::ScreenWidth))
+    {
+        ESP_LOGE("Main", "Sprite allocation failed");
+        return;
+    }
 
     // Display sprite
-    background.pushSprite(-34, -34);
+    //background.pushSprite(-34, -34);
+
+    /// UART
+    InitUART();
 
     /// I2C
     uint8_t data[2];
@@ -393,19 +528,37 @@ extern "C" void app_main(void)
 
         madgwickFilter.update(dt, accelX_g, accelY_g, accelZ_g, gx, gy, gz);
 
-        float pitch = 0.f;
-        float roll = 0.f;
-        float yaw = 0.f;
+        // float pitch = 0.f;
+        // float roll = 0.f;
+        // float yaw = 0.f;
 
         delayLog -= dt;
         if (delayLog <= 0.f) {
             delayLog = 0.1f;
-            madgwickFilter.get_euler(pitch, roll, yaw);
-            ESP_LOGI(TAG, "dt: %f Euler: %f, %f, %f Gyro %d %d %d Accel %d %d %d", dt, 
-                pitch, roll, yaw, 
-                MPUData.gyroX, MPUData.gyroY, MPUData.gyroZ,
-                MPUData.accelX, MPUData.accelY, MPUData.accelZ
+
+            TelemetryData telemetryData;
+            float yaw = 0.f;
+
+            madgwickFilter.get_euler(telemetryData.roll, telemetryData.pitch, yaw);
+            ESP_LOGI(TAG, "dt: %f Euler: %f, %f, %f", dt, 
+                telemetryData.pitch, telemetryData.roll, yaw//, 
+                //MPUData.gyroX, MPUData.gyroY, MPUData.gyroZ,
+                //MPUData.accelX, MPUData.accelY, MPUData.accelZ
             );
+
+            telemetryData.pitch *= -1.f;
+
+            lcd.startWrite();
+            bufferSprite.fillScreen(TFT_DARKGREEN);
+            float correctedPitch = telemetryData.pitch / 10.f * Config::PixPer10Degrees;
+            correctedPitch = std::max(std::min(correctedPitch, Config::PitchMax), -Config::PitchMax);
+            background.setPivot(background.getPivotX(), background.height() / 2 + correctedPitch);
+            background.pushRotateZoom(&bufferSprite, Config::ScreenWidth / 2, Config::ScreenHeight / 2, telemetryData.roll, Config::SpriteBackScale, Config::SpriteBackScale);
+            targetSprite.pushSprite(&bufferSprite, 0, 0, TFT_BLACK);
+            bufferSprite.pushSprite(0, 0);
+            lcd.endWrite();
+
+            HandleTelemetry(telemetryData);
         }
 
         //vTaskDelay(pdMS_TO_TICKS(1000));
