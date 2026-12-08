@@ -76,6 +76,8 @@ namespace ah
         float yaw = 0.f;
         _madgwickFilter.get_euler(data.roll, data.pitch, yaw);
         data.pitch *= -1.f;
+        data.timestamp = static_cast<uint32_t>(esp_timer_get_time() / 1000.f);
+
         ESP_LOGI("[Telemetry::HandleTelemetry]", "Euler: %f, %f, %f", data.pitch, data.roll, yaw);
     }
 
