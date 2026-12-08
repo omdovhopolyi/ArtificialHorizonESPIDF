@@ -22,11 +22,16 @@ namespace ah
     void Display::HandleTelemetry(TelemetryData& data)
     {
         _lcd.startWrite();
-        float correctedPitch = data.pitch / 10.f * Config::PixPer10Degrees;
-        correctedPitch = std::max(std::min(correctedPitch, Config::PitchMax), -Config::PitchMax);
-        _bufferSprite.fillScreen(data.pitch < 0.f ? 0x061F : 0xD321);
+        float correctedPitch = data.pitch / 10.f * Config::Display_PixPer10Degrees;
+        correctedPitch = std::max(std::min(correctedPitch, Config::Display_PitchMax), -Config::Display_PitchMax);
+        _bufferSprite.fillScreen(data.pitch < 0.f ? Config::Display_ColorBrown : Config::Display_ColorBlue);
+
         _background.setPivot(_background.getPivotX(), _background.height() / 2 + correctedPitch);
-        _background.pushRotateZoom(&_bufferSprite, Config::ScreenWidth / 2, Config::ScreenHeight / 2, data.roll, Config::SpriteBackScale, Config::SpriteBackScale);
+        _background.pushRotateZoom(&_bufferSprite, 
+            Config::Display_ScreenWidth / 2, Config::Display_ScreenHeight / 2, 
+            data.roll, 
+            Config::Display_SpriteBackScale, Config::Display_SpriteBackScale);
+
         _targetSprite.pushSprite(&_bufferSprite, 0, 0, TFT_BLACK);
         _bufferSprite.pushSprite(0, 0);
         _lcd.endWrite();
@@ -35,8 +40,8 @@ namespace ah
     void Display::InitLCD()
     {
         _lcd.init();
-        _lcd.setRotation(0);
-        _lcd.setColorDepth(Config::ScreenColorDepth);
+        _lcd.setRotation(Config::Display_ScreenOrientation);
+        _lcd.setColorDepth(Config::Display_ScreenColorDepth);
         _lcd.fillScreen(TFT_BLACK);
     }
 
@@ -47,15 +52,15 @@ namespace ah
         uint8_t* backgroundPngData = LoadImage("/littlefs/ah_back_20.png", imageSize);
 
         if (!backgroundPngData) {
-            ESP_LOGE(TAG, "PNG loading failed");
+            ESP_LOGE("[Display::CreateBackgroundSprite]", "PNG loading failed");
             return;
         }
 
-        _background.setColorDepth(Config::BackgroundSpriteColorDepth);
+        _background.setColorDepth(Config::Display_BackgroundSpriteColorDepth);
         _background.setPsram(true);
 
-        if (!_background.createSprite(ah::Config::BackgroundSpriteWidth, ah::Config::BackgroundSpriteHeight)) {
-            ESP_LOGE(TAG, "Sprite allocation failed");
+        if (!_background.createSprite(Config::Display_BackgroundSpriteWidth, Config::Display_BackgroundSpriteHeight)) {
+            ESP_LOGE("[Display::CreateBackgroundSprite]", "Sprite allocation failed");
             free(backgroundPngData);
             return;
         }
@@ -63,7 +68,7 @@ namespace ah
         _background.fillSprite(TFT_BLACK);
 
         if (!_background.drawPng(backgroundPngData, imageSize, 0, 0)) {
-            ESP_LOGE("Main", "PNG decoding failed");
+            ESP_LOGE("[Display::CreateBackgroundSprite]", "PNG decoding failed");
             free(backgroundPngData);
             return;
         }
@@ -83,10 +88,10 @@ namespace ah
             return;
         }
 
-        _targetSprite.setColorDepth(Config::TargetSpriteColorDepth);
+        _targetSprite.setColorDepth(Config::Display_TargetSpriteColorDepth);
         _targetSprite.setPsram(true);
 
-        if (!_targetSprite.createSprite(ah::Config::ScreenWidth, ah::Config::ScreenWidth)) {
+        if (!_targetSprite.createSprite(Config::Display_ScreenWidth, Config::Display_ScreenWidth)) {
             ESP_LOGE("Main", "Sprite allocation failed");
             free(targetPngData);
             return;
@@ -105,7 +110,7 @@ namespace ah
 
     void Display::CreateBufferSprite()
     {
-        const bool isCreated = _bufferSprite.createSprite(ah::Config::ScreenWidth, ah::Config::ScreenWidth);
+        const bool isCreated = _bufferSprite.createSprite(Config::Display_ScreenWidth, Config::Display_ScreenWidth);
 
         if (!isCreated) {
             ESP_LOGE("Main", "Sprite allocation failed");

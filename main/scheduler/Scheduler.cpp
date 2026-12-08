@@ -69,11 +69,11 @@ namespace ah
         gptimer_config_t timerConfig = {};
         timerConfig.clk_src = GPTIMER_CLK_SRC_DEFAULT;
         timerConfig.direction = GPTIMER_COUNT_UP;
-        timerConfig.resolution_hz = 100000;
+        timerConfig.resolution_hz = Config::Timer_ResolutionHz;
         ESP_ERROR_CHECK(gptimer_new_timer(&timerConfig, &_timer));
 
         gptimer_alarm_config_t timerAlarm = {};
-        timerAlarm.alarm_count = 10000;
+        timerAlarm.alarm_count = Config::Timer_AlarmPeriod;
         timerAlarm.reload_count = 0;
         timerAlarm.flags.auto_reload_on_alarm = true;
         ESP_ERROR_CHECK(gptimer_set_alarm_action(_timer, &timerAlarm));

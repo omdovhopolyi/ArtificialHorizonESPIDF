@@ -28,9 +28,9 @@ namespace ah
         void HandleTelemetry(TelemetryData& data) override;
 
     private:
-        esp_err_t RegisterRead(i2c_master_dev_handle_t dev_handle, uint8_t reg_addr, uint8_t* data, size_t len);
-        esp_err_t RegisterWriteByte(i2c_master_dev_handle_t dev_handle, uint8_t reg_addr, uint8_t data);
-        void I2CMasterInit(i2c_master_bus_handle_t* bus_handle, i2c_master_dev_handle_t* dev_handle);
+        esp_err_t RegisterRead(uint8_t reg_addr, uint8_t* data, size_t len);
+        esp_err_t RegisterWriteByte(uint8_t reg_addr, uint8_t data);
+        void I2CMasterInit();
         
         static int16_t ToInt16(uint8_t high, uint8_t low);
 

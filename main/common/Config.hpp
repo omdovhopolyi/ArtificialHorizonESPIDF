@@ -3,98 +3,83 @@
 
 #include <stdint.h>
 #include "driver/uart.h"
+#include "driver/i2c.h"
 #include "hal/gpio_types.h"
-
-#define I2C_MASTER_SCL_IO           GPIO_NUM_9       /*!< GPIO number used for I2C master clock */
-#define I2C_MASTER_SDA_IO           GPIO_NUM_8       /*!< GPIO number used for I2C master data  */
-#define I2C_MASTER_NUM              I2C_NUM_0                   /*!< I2C port number for master dev */
-#define I2C_MASTER_FREQ_HZ          100000                      /*!< I2C master clock frequency */
-#define I2C_MASTER_TX_BUF_DISABLE   0                           /*!< I2C master doesn't need buffer */
-#define I2C_MASTER_RX_BUF_DISABLE   0                           /*!< I2C master doesn't need buffer */
-#define I2C_MASTER_TIMEOUT_MS       1000
-
-#define MPU9250_SENSOR_ADDR         0x68        /*!< Address of the MPU9250 sensor */
-#define MPU9250_WHO_AM_I_REG_ADDR   0x75        /*!< Register addresses of the "who am I" register */
-#define MPU9250_PWR_MGMT_1_REG_ADDR 0x6B        /*!< Register addresses of the power management register */
-#define MPU9250_RESET_BIT           7
 
 namespace ah
 {
-    static const char* TAG = "_";
-
-    // Identity
-    constexpr uint8_t WHO_AM_I = 0x75;
-
-    // Power management
-    constexpr uint8_t PWR_MGMT_1 = 0x6B;
-    constexpr uint8_t PWR_MGMT_2 = 0x6C;
-
-    // Configuration
-    constexpr uint8_t CONFIG = 0x1A;
-    constexpr uint8_t SMPLRT_DIV = 0x19;
-    constexpr uint8_t GYRO_CONFIG = 0x1B;
-    constexpr uint8_t ACCEL_CONFIG = 0x1C;
-    constexpr uint8_t ACCEL_CONFIG2 = 0x1D;
-
-    // Accelerometer measurements
-    constexpr uint8_t ACCEL_XOUT_H = 0x3B;
-    constexpr uint8_t ACCEL_XOUT_L = 0x3C;
-    constexpr uint8_t ACCEL_YOUT_H = 0x3D;
-    constexpr uint8_t ACCEL_YOUT_L = 0x3E;
-    constexpr uint8_t ACCEL_ZOUT_H = 0x3F;
-    constexpr uint8_t ACCEL_ZOUT_L = 0x40;
-
-    // Gyroscope measurements
-    constexpr uint8_t GYRO_XOUT_H = 0x43;
-    constexpr uint8_t GYRO_XOUT_L = 0x44;
-    constexpr uint8_t GYRO_YOUT_H = 0x45;
-    constexpr uint8_t GYRO_YOUT_L = 0x46;
-    constexpr uint8_t GYRO_ZOUT_H = 0x47;
-    constexpr uint8_t GYRO_ZOUT_L = 0x48;
-
-    constexpr uart_port_t UART_PORT = UART_NUM_1;
-    constexpr unsigned long UART_BAUD_RATE = 115200;
-    constexpr gpio_num_t UART_TX_PIN = GPIO_NUM_17;
-    constexpr gpio_num_t UART_RX_PIN = GPIO_NUM_18;
-
-
     struct Config
     {
-        static constexpr unsigned long UpdateInterval = 100L;
+        // MPU 9250 Config
+        static constexpr uint8_t MPU9250_WhoAmIAddr = 0x75;
+        static constexpr uint16_t MPU9250_SensorAddr = 0x68;
 
-        static constexpr uint8_t PinRX = 18;
-        static constexpr uint8_t PinTX = 17;
-        static constexpr unsigned long UARTBaud = 115200;
+        static constexpr uint8_t MPU9250_PwrMgmt1Addr = 0x6B;
+        static constexpr uint8_t MPU9250_PwrMgmt2Addr = 0x6C;
+        static constexpr uint8_t MPU9250_GyroDLPFAddr = 0x1A;
+        static constexpr uint8_t MPU9250_SmplrtDivAddr = 0x19;
+        static constexpr uint8_t MPU9250_GyroConfigAddr = 0x1B;
+        static constexpr uint8_t MPU9250_AccelConfigAddr = 0x1C;
+        static constexpr uint8_t MPU9250_AccelDLPFAddr = 0x1D;
 
-        static constexpr uint8_t PinSDA = 8;
-        static constexpr uint8_t PinSCL = 9;
+        static constexpr uint8_t MPU9250_PwrMgmt1Value = 0x01;	// Wake up, use X-gyro PLL clock
+        static constexpr uint8_t MPU9250_PwrMgmt2Value = 0x00;	// Enable all axes
+        static constexpr uint8_t MPU9250_GyroDLPFValue = 0x05;	// Gyroscope DLPF 20 Hz
+        static constexpr uint8_t MPU9250_SmplrtDivValue = 0x03;	// 250 Hz output
+        static constexpr uint8_t MPU9250_GyroConfigValue = 0x10; // ±1000°/s, gyro DLPF enabled
+        static constexpr uint8_t MPU9250_AccelConfigValue = 0x10; // ±8g
+        static constexpr uint8_t MPU9250_AccelDLPFValue = 0x03;	// Accelerometer DLPF approximately 45 Hz
 
-        static constexpr uint16_t PixPer10Degrees = 24;
-        inline static constexpr float PitchMax = 60.f;
-        static constexpr float SpriteBackScale = 1.3f;
+        static constexpr float MPU9250_GyroSencitivity = 32.8f;
+        static constexpr float MPU9250_AccelSencitivity = 4096.f;
+
+        static constexpr uint8_t MPU9250_AccelXoutH = 0x3B;
+        static constexpr uint8_t MPU9250_GyroXoutH = 0x43;
+
+        // I2C Config
+        static constexpr gpio_num_t I2C_SclPin = GPIO_NUM_9;
+        static constexpr gpio_num_t I2C_SdaPin = GPIO_NUM_8;
+        static constexpr i2c_port_t I2C_PortNum = I2C_NUM_0;
+        static constexpr uint32_t I2C_FreqHZ = 100000;
+        static constexpr uint8_t I2C_GlitchIgnoreCount = 7;
+        static constexpr int I2C_TimeoutMs = 1000;
         
-        static constexpr uint8_t PinSCLK = 12;
-        static constexpr uint8_t PinMOSI = 11;
-        static constexpr uint8_t PinDC = 6;
+        // UART Config
+        static constexpr uart_port_t UART_Port = UART_NUM_1;
+        static constexpr unsigned long UART_BaudRate = 115200;
+        static constexpr int UART_BufferSize = 1024;
+        static constexpr gpio_num_t UART_TxPin = GPIO_NUM_17;
+        static constexpr gpio_num_t UART_RxPin = GPIO_NUM_18;
 
-        static constexpr uint8_t PinCS = 10;
-        static constexpr uint8_t PinRST = 7;
+        // DISPLAY Config
+        static constexpr uint32_t Display_BusFreqWrite = 27000000;
 
-        static constexpr uint16_t ScreenWidth = 128;
-        static constexpr uint16_t ScreenHeight = 128;
-        static constexpr uint8_t ScreenColorDepth = 16;
-        static constexpr uint8_t ScreenOrientation = 0;
+        static constexpr uint16_t Display_PixPer10Degrees = 24;
+        inline static constexpr float Display_PitchMax = 60.f;
+        static constexpr float Display_SpriteBackScale = 1.3f;
+        
+        static constexpr int Display_ColorBrown = 0x061F;
+        static constexpr int Display_ColorBlue = 0xD321;
 
-        static constexpr uint16_t BackgroundSpriteWidth = 196;
-        static constexpr uint16_t BackgroundSpriteHeight = 197;
-        static constexpr uint8_t BackgroundSpriteColorDepth = 16;
-        static constexpr uint8_t TargetSpriteColorDepth = 16;
+        static constexpr uint8_t Display_PinDC = GPIO_NUM_6;
+        static constexpr uint8_t Display_PinRST = GPIO_NUM_7;
+        static constexpr uint8_t Display_PinCS = GPIO_NUM_10;
+        static constexpr uint8_t Display_PinMOSI = GPIO_NUM_11;
+        static constexpr uint8_t Display_PinSCLK = GPIO_NUM_12;
 
-        static constexpr uint8_t MPU9250Address = 0x68;
-        static constexpr uint8_t FilterIterations = 15;
+        static constexpr uint16_t Display_ScreenWidth = 128;
+        static constexpr uint16_t Display_ScreenHeight = 128;
+        static constexpr uint8_t Display_ScreenColorDepth = 16;
+        static constexpr uint8_t Display_ScreenOrientation = 0;
 
-        static constexpr uint32_t TimerFrequency = 1000000;
-        static constexpr uint32_t TimerAlarmPeriod = 33333;
+        static constexpr uint16_t Display_BackgroundSpriteWidth = 196;
+        static constexpr uint16_t Display_BackgroundSpriteHeight = 197;
+        static constexpr uint8_t Display_BackgroundSpriteColorDepth = 16;
+        static constexpr uint8_t Display_TargetSpriteColorDepth = 16;
+
+        // TIMER Config
+        static constexpr uint32_t Timer_ResolutionHz = 100000;
+        static constexpr uint32_t Timer_AlarmPeriod = 3333;
     };
 }
 

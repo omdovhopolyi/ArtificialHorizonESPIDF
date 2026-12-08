@@ -4,7 +4,7 @@
 #include "esp_err.h"
 
 #define ErrorHandler(msg) \
-ESP_LOGE(TAG, #msg); \
+ESP_LOGE("Error", #msg); \
 while (true) {}
 
 #endif
