@@ -11,4 +11,9 @@ App - https://github.com/omdovhopolyi/ArtificialHorizonBlackBox
     <td><img src="data/device/device_front.jpg" width="300"></td>
     <td><img src="data/device/device_back.jpg" width="300"></td>
   </tr>
+  <tr>
+    <td colspan="2" align="center">
+      <img src="data/device/device_empty.jpg" width="300">
+    </td>
+  </tr>
 </table>
