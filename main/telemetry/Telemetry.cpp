@@ -19,8 +19,6 @@ namespace ah
 
         ESP_LOGI("[Telemetry::Init]", "WHO_AM_I = %X", data);
 
-        //ESP_ERROR_CHECK(RegisterWriteByte(dev_handle, MPU9250_PWR_MGMT_1_REG_ADDR, 1 << MPU9250_RESET_BIT));
-
         ESP_LOGI("[Telemetry::Init]", "Configuring...");
         RegisterWriteByte(Config::MPU9250_PwrMgmt1Addr, Config::MPU9250_PwrMgmt1Value);
         vTaskDelay(pdMS_TO_TICKS(10));

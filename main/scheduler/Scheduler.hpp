@@ -7,8 +7,6 @@
 #include "display/Display.hpp"
 #include "common/TelemetryData.hpp"
 
-#include "common/FileSystem.hpp"
-
 #include "driver/gptimer.h"
 #include <array>
 

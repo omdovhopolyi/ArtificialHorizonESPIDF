@@ -2,6 +2,7 @@
 #include "common/Config.hpp"
 #include "common/ErrorHandler.hpp"
 #include "driver/gptimer.h"
+#include "common/FileSystem.hpp"
 
 namespace ah
 {
